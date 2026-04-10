@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>National Park Rover — Live Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0c0f;
+    --surface: #111418;
+    --surface2: #181c22;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.12);
+    --text: #e8eaf0;
+    --muted: #6b7280;
+    --accent: #00d4aa;
+    --accent2: #0ea5e9;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --safe: #22c55e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Sora', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Animated grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,212,170,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,170,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container { max-width: 1100px; margin: 0 auto; padding: 2rem 1.5rem; position: relative; z-index: 1; }
+
+  /* Header */
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 2.5rem; flex-wrap: wrap; gap: 1rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 1.5rem;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand-icon {
+    width: 42px; height: 42px;
+    border: 1.5px solid var(--accent);
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    position: relative;
+  }
+  .brand-icon svg { color: var(--accent); }
+  .brand-text { }
+  .brand-title { font-size: 18px; font-weight: 600; letter-spacing: -0.3px; color: var(--text); }
+  .brand-sub { font-size: 12px; color: var(--muted); font-family: 'Space Mono', monospace; margin-top: 2px; }
+
+  .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .live-pill {
+    display: flex; align-items: center; gap: 7px;
+    padding: 6px 14px; border-radius: 20px;
+    border: 1px solid var(--border2);
+    font-size: 12px; font-family: 'Space Mono', monospace;
+    background: var(--surface);
+    color: var(--muted);
+    transition: all 0.3s;
+  }
+  .live-pill.online { border-color: var(--accent); color: var(--accent); background: rgba(0,212,170,0.07); }
+  .live-pill.error { border-color: var(--danger); color: var(--danger); background: rgba(239,68,68,0.07); }
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.3s;
+  }
+  .live-pill.online .live-dot { background: var(--accent); animation: blink 1.5s infinite; }
+  .live-pill.error .live-dot { background: var(--danger); }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .refresh-btn {
+    padding: 6px 16px; border-radius: 20px;
+    border: 1px solid var(--border2);
+    background: var(--surface);
+    color: var(--muted);
+    font-family: 'Sora', sans-serif;
+    font-size: 12px; cursor: pointer;
+    transition: all 0.2s;
+  }
+  .refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .last-update {
+    font-size: 11px; font-family: 'Space Mono', monospace;
+    color: var(--muted); margin-bottom: 1.75rem; text-align: right;
+  }
+
+  /* Section label */
+  .section-label {
+    font-size: 10px; letter-spacing: 2px; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 1rem; margin-top: 2rem;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .section-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* Metric cards */
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; background: var(--border); border-radius: 14px; overflow: hidden; margin-bottom: 1px; }
+  .metric-card {
+    background: var(--surface);
+    padding: 1.4rem 1.5rem;
+    position: relative; overflow: hidden;
+    transition: background 0.2s;
+  }
+  .metric-card:hover { background: var(--surface2); }
+  .metric-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, var(--accent), transparent);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .metric-card:hover::before { opacity: 1; }
+  .metric-label { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+  .metric-value {
+    font-family: 'Space Mono', monospace;
+    font-size: 32px; font-weight: 700;
+    color: var(--text); line-height: 1;
+  }
+  .metric-value .unit { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+  .metric-sub { font-size: 11px; color: var(--muted); margin-top: 8px; }
+  .metric-sub.good { color: var(--safe); }
+  .metric-sub.warn { color: var(--warn); }
+  .metric-sub.bad { color: var(--danger); }
+
+  /* Alert cards */
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1px; background: var(--border); border-radius: 14px; overflow: hidden; }
+  .alert-card {
+    background: var(--surface);
+    padding: 1.2rem 1.5rem;
+    display: flex; flex-direction: column; gap: 6px;
+    transition: background 0.3s;
+  }
+  .alert-card.danger { background: rgba(239,68,68,0.1); animation: alertFlash 0.8s infinite; }
+  @keyframes alertFlash { 0%,100%{background:rgba(239,68,68,0.1)} 50%{background:rgba(239,68,68,0.2)} }
+  .alert-label { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
+  .alert-status { font-size: 16px; font-weight: 600; }
+  .alert-status.safe { color: var(--safe); }
+  .alert-status.danger { color: var(--danger); }
+  .alert-status.unknown { color: var(--muted); }
+
+  /* Chart */
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1.5rem;
+    margin-top: 1px;
+  }
+  .chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 8px; }
+  .chart-title { font-size: 13px; font-weight: 500; }
+  .chart-legend { display: flex; gap: 16px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+  .legend-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+  /* Camera */
+  .cam-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    min-height: 220px;
+    display: flex; flex-direction: column;
+  }
+  .cam-toolbar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .cam-toolbar input {
+    flex: 1; min-width: 200px;
+    background: var(--bg); border: 1px solid var(--border2);
+    border-radius: 8px; padding: 7px 12px;
+    color: var(--text); font-family: 'Space Mono', monospace; font-size: 12px;
+    outline: none;
+  }
+  .cam-toolbar input:focus { border-color: var(--accent); }
+  .cam-toolbar button {
+    padding: 7px 16px; border-radius: 8px;
+    background: var(--accent); color: #000;
+    border: none; font-family: 'Sora', sans-serif; font-size: 12px;
+    font-weight: 600; cursor: pointer;
+    transition: opacity 0.2s;
+    white-space: nowrap;
+  }
+  .cam-toolbar button:hover { opacity: 0.85; }
+  .cam-body {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    padding: 2rem; flex-direction: column; gap: 12px;
+    min-height: 160px;
+  }
+  .cam-body img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cam-hint { font-size: 12px; color: var(--muted); text-align: center; line-height: 1.8; }
+
+  /* Footer */
+  .footer {
+    margin-top: 3rem; padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 10px;
+  }
+  .footer-text { font-size: 11px; color: var(--muted); font-family: 'Space Mono', monospace; }
+  .countdown { font-family: 'Space Mono', monospace; font-size: 11px; color: var(--muted); }
+  .countdown span { color: var(--accent); }
+
+  /* Fade-in animation */
+  @keyframes fadeUp { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
+  .fade-in { animation: fadeUp 0.5s ease forwards; }
+  .fade-in:nth-child(1){animation-delay:0.05s}
+  .fade-in:nth-child(2){animation-delay:0.1s}
+  .fade-in:nth-child(3){animation-delay:0.15s}
+  .fade-in:nth-child(4){animation-delay:0.2s}
+
+  @media(max-width:600px){
+    .metric-value{font-size:26px}
+    .container{padding:1rem}
+    .header{margin-bottom:1.5rem}
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <header class="header">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="8" width="20" height="10" rx="3"/>
+          <path d="M6 8V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>
+          <circle cx="8" cy="13" r="1.5" fill="currentColor"/>
+          <circle cx="16" cy="13" r="1.5" fill="currentColor"/>
+          <path d="M12 13h0"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title">National Park Rover</div>
+        <div class="brand-sub">LIVE SENSOR DASHBOARD</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="live-pill" id="statusPill"><span class="live-dot"></span><span id="statusText">Connecting...</span></div>
+      <button class="refresh-btn" onclick="fetchData()">↻ Refresh</button>
+    </div>
+  </header>
+
+  <div class="last-update" id="lastUpdate">Last update: —</div>
+
+  <!-- Environmental sensors -->
+  <div class="section-label">Environmental</div>
+  <div class="grid-4">
+    <div class="metric-card fade-in">
+      <div class="metric-label">Temperature</div>
+      <div class="metric-value" id="temp">—<span class="unit">°C</span></div>
+      <div class="metric-sub" id="tempSub">Waiting for data...</div>
+    </div>
+    <div class="metric-card fade-in">
+      <div class="metric-label">Humidity</div>
+      <div class="metric-value" id="hum">—<span class="unit">%</span></div>
+      <div class="metric-sub" id="humSub">Waiting for data...</div>
+    </div>
+    <div class="metric-card fade-in">
+      <div class="metric-label">Gas Sensor 1</div>
+      <div class="metric-value" id="gas1raw" style="font-size:20px;padding-top:6px;">—</div>
+      <div class="metric-sub" id="gas1sub">Raw ADC value</div>
+    </div>
+    <div class="metric-card fade-in">
+      <div class="metric-label">Gas Sensor 2</div>
+      <div class="metric-value" id="gas2raw" style="font-size:20px;padding-top:6px;">—</div>
+      <div class="metric-sub" id="gas2sub">Raw ADC value</div>
+    </div>
+  </div>
+
+  <!-- Alert sensors -->
+  <div class="section-label">Hazard Alerts</div>
+  <div class="grid-3">
+    <div class="alert-card" id="fireCard">
+      <div class="alert-label">🔥 Fire Sensor</div>
+      <div class="alert-status unknown" id="fireVal">—</div>
+    </div>
+    <div class="alert-card" id="gas1Card">
+      <div class="alert-label">💨 Gas Sensor 1</div>
+      <div class="alert-status unknown" id="gas1Alert">—</div>
+    </div>
+    <div class="alert-card" id="gas2Card">
+      <div class="alert-label">💨 Gas Sensor 2</div>
+      <div class="alert-status unknown" id="gas2Alert">—</div>
+    </div>
+  </div>
+
+  <!-- Chart -->
+  <div class="section-label">Historical — last 10 readings</div>
+  <div class="chart-card">
+    <div class="chart-header">
+      <span class="chart-title">Temperature & Humidity over time</span>
+      <div class="chart-legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#00d4aa"></div> Temp °C</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#0ea5e9"></div> Humidity %</div>
+      </div>
+    </div>
+    <canvas id="sensorChart" height="100"></canvas>
+  </div>
+
+  <!-- Camera -->
+  <div class="section-label">Camera Feed</div>
+  <div class="cam-card">
+    <div class="cam-toolbar">
+      <input type="text" id="camUrl" placeholder="Enter camera stream URL  (e.g. http://192.168.x.x:81/stream)" />
+      <button onclick="loadCamera()">Connect Camera</button>
+    </div>
+    <div class="cam-body" id="camBody">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="1.5">
+        <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>
+      </svg>
+      <div class="cam-hint">
+        No camera connected.<br>
+        Add an ESP32-CAM to your rover and paste its stream URL above.<br>
+        <span style="color:#4b5563;font-size:11px;">Tip: use ngrok or Cloudflare Tunnel if accessing from outside your network.</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-text">Channel: 3316218 · ThingSpeak IoT</div>
+    <div class="countdown">Next refresh in <span id="countdown">15</span>s</div>
+  </footer>
+
+</div>
+
+<script>
+  const CHANNEL = '3316218';
+  const READ_KEY = 'QRXM3T03N95L4TA6';
+  let chart = null;
+  let countdownVal = 15;
+  let countdownTimer;
+  let refreshTimer;
+
+  function setStatus(state, text) {
+    const pill = document.getElementById('statusPill');
+    const label = document.getElementById('statusText');
+    pill.className = 'live-pill ' + state;
+    label.textContent = text;
+  }
+
+  function setAlert(cardId, valId, rawVal, isDigital) {
+    const card = document.getElementById(cardId);
+    const el = document.getElementById(valId);
+    if (rawVal === null || rawVal === undefined || isNaN(rawVal)) {
+      card.className = 'alert-card';
+      el.className = 'alert-status unknown';
+      el.textContent = '—';
+      return;
+    }
+    // Digital sensor: 0 = detected (active low), 1 = clear
+    const detected = isDigital ? rawVal === 0 : rawVal > 300;
+    card.className = 'alert-card' + (detected ? ' danger' : '');
+    el.className = 'alert-status ' + (detected ? 'danger' : 'safe');
+    el.textContent = detected ? 'DETECTED !' : 'Clear';
+  }
+
+  async function fetchData() {
+    setStatus('', 'Fetching...');
+    try {
+      const url = `https://api.thingspeak.com/channels/${CHANNEL}/feeds.json?api_key=${READ_KEY}&results=10`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const json = await res.json();
+      if (!json.feeds || json.feeds.length === 0) throw new Error('No data yet');
+
+      const feeds = json.feeds;
+      const latest = feeds[feeds.length - 1];
+
+      const t  = parseFloat(latest.field1);
+      const h  = parseFloat(latest.field2);
+      const g1 = parseFloat(latest.field3);
+      const g2 = parseFloat(latest.field4);
+      const f  = parseFloat(latest.field5);
+
+      // Temp
+      const tempEl = document.getElementById('temp');
+      tempEl.innerHTML = (isNaN(t) ? '—' : t.toFixed(1)) + '<span class="unit">°C</span>';
+      const tempSub = document.getElementById('tempSub');
+      if (!isNaN(t)) {
+        if (t < 30) { tempSub.textContent = 'Normal'; tempSub.className = 'metric-sub good'; }
+        else if (t < 50) { tempSub.textContent = 'Elevated — monitor'; tempSub.className = 'metric-sub warn'; }
+        else { tempSub.textContent = 'High — check area'; tempSub.className = 'metric-sub bad'; }
+      }
+
+      // Humidity
+      const humEl = document.getElementById('hum');
+      humEl.innerHTML = (isNaN(h) ? '—' : h.toFixed(1)) + '<span class="unit">%</span>';
+      const humSub = document.getElementById('humSub');
+      if (!isNaN(h)) {
+        if (h < 60) { humSub.textContent = 'Normal'; humSub.className = 'metric-sub good'; }
+        else { humSub.textContent = 'High humidity'; humSub.className = 'metric-sub warn'; }
+      }
+
+      // Gas raw
+      document.getElementById('gas1raw').textContent = isNaN(g1) ? '—' : g1;
+      document.getElementById('gas2raw').textContent = isNaN(g2) ? '—' : g2;
+      document.getElementById('gas1sub').textContent = isNaN(g1) ? 'No data' : (g1 === 0 ? 'Digital: Active LOW' : 'Digital: HIGH (clear)');
+      document.getElementById('gas2sub').textContent = isNaN(g2) ? 'No data' : (g2 === 0 ? 'Digital: Active LOW' : 'Digital: HIGH (clear)');
+
+      // Alerts (digital sensors: 0 = triggered)
+      setAlert('fireCard', 'fireVal', f, true);
+      setAlert('gas1Card', 'gas1Alert', g1, true);
+      setAlert('gas2Card', 'gas2Alert', g2, true);
+
+      // Chart
+      const labels = feeds.map(fd => {
+        const d = new Date(fd.created_at);
+        return d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+      });
+      const temps = feeds.map(fd => parseFloat(fd.field1) || null);
+      const hums  = feeds.map(fd => parseFloat(fd.field2) || null);
+
+      if (!chart) {
+        const ctx = document.getElementById('sensorChart').getContext('2d');
+        chart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'Temperature (°C)', data: temps,
+                borderColor: '#00d4aa', backgroundColor: 'rgba(0,212,170,0.06)',
+                tension: 0.4, pointRadius: 4, pointBackgroundColor: '#00d4aa',
+                borderWidth: 2, fill: true
+              },
+              {
+                label: 'Humidity (%)', data: hums,
+                borderColor: '#0ea5e9', backgroundColor: 'rgba(14,165,233,0.06)',
+                tension: 0.4, pointRadius: 4, pointBackgroundColor: '#0ea5e9',
+                borderWidth: 2, fill: true
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: {
+                grid: { color: 'rgba(255,255,255,0.04)' },
+                ticks: { color: '#6b7280', font: { family: 'Space Mono', size: 10 } }
+              },
+              y: {
+                grid: { color: 'rgba(255,255,255,0.04)' },
+                ticks: { color: '#6b7280', font: { family: 'Space Mono', size: 10 } }
+              }
+            }
+          }
+        });
+      } else {
+        chart.data.labels = labels;
+        chart.data.datasets[0].data = temps;
+        chart.data.datasets[1].data = hums;
+        chart.update('none');
+      }
+
+      const timeStr = new Date(latest.created_at).toLocaleString();
+      document.getElementById('lastUpdate').textContent = 'Last update: ' + timeStr;
+      setStatus('online', 'Live');
+
+    } catch(e) {
+      setStatus('error', 'Error: ' + e.message);
+    }
+  }
+
+  function loadCamera() {
+    const url = document.getElementById('camUrl').value.trim();
+    if (!url) return;
+    const body = document.getElementById('camBody');
+    body.innerHTML = '';
+    body.style.padding = '0';
+    const img = document.createElement('img');
+    img.src = url;
+    img.style.cssText = 'width:100%;height:300px;object-fit:cover;display:block;';
+    img.onerror = () => {
+      body.style.padding = '2rem';
+      body.innerHTML = `<div class="cam-hint" style="color:#ef4444">Could not load stream.<br><span style="color:#6b7280;font-size:11px;">Check the URL, make sure the camera is on the same network or tunneled via ngrok.</span></div>`;
+    };
+    body.appendChild(img);
+  }
+
+  function startCountdown() {
+    clearInterval(countdownTimer);
+    countdownVal = 15;
+    document.getElementById('countdown').textContent = countdownVal;
+    countdownTimer = setInterval(() => {
+      countdownVal--;
+      document.getElementById('countdown').textContent = countdownVal;
+      if (countdownVal <= 0) {
+        countdownVal = 15;
+        fetchData();
+      }
+    }, 1000);
+  }
+
+  // Init
+  fetchData();
+  startCountdown();
+</script>
+</body>
+</html>
